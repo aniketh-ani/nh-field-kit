@@ -1,0 +1,13 @@
+/* live camera: says what is wrong with the view and takes the photo itself when it is good and steady */
+async function liveScan(done){let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}}})}catch{return toast('Camera not available or not allowed. Use Take photo instead.')}
+const video=el('video',{playsinline:true,autoplay:true,muted:true}),over=el('canvas',{class:'over'}),msg=el('p',{role:'status'},'Starting camera…');let timer,good=0,last=null,open=true;
+const close=()=>{open=false;clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());box.remove();removeEventListener('popstate',close)};
+const grab=()=>{if(!video.videoWidth)return;const c=el('canvas');c.width=video.videoWidth;c.height=video.videoHeight;c.getContext('2d',{willReadFrequently:true}).drawImage(video,0,0);close();done(c)};
+const box=el('div',{class:'live',role:'dialog','aria-label':'Live camera'},el('div',{class:'view'},video,over),msg,el('div',{class:'bar'},el('button',{class:'btn',onclick:close},'Close'),el('button',{class:'btn p',onclick:grab},'Take now')));
+document.body.append(box);addEventListener('popstate',close);video.srcObject=stream;video.muted=true;await video.play().catch(()=>{});
+const small=el('canvas');function look(){if(!open)return;const W=video.videoWidth,H=video.videoHeight;if(W){const k=Math.min(1,900/Math.max(W,H));small.width=W*k|0;small.height=H*k|0;const g=small.getContext('2d',{willReadFrequently:true});g.drawImage(video,0,0,small.width,small.height);const F=findCorners(small);over.width=small.width;over.height=small.height;const o=over.getContext('2d');let say,ready=false;
+const d=g.getImageData(0,0,small.width,small.height).data;let lum=[];for(let p=0;p<d.length;p+=4*97)lum.push(d[p]*.3+d[p+1]*.6+d[p+2]*.1);lum.sort((a,b)=>a-b);
+if(lum[lum.length*.97|0]<70){say='Too dark. Find more light.';}else if(!F.ok){say='Show the whole page, with all four black squares.'}else{const P=F.pts,len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),wide=(len(P[0],P[1])+len(P[3],P[2]))/2,tall=(len(P[0],P[3])+len(P[1],P[2]))/2,fill=Math.max(wide,tall)/Math.max(small.width,small.height),skew=Math.min(len(P[0],P[1]),len(P[3],P[2]))/Math.max(len(P[0],P[1]),len(P[3],P[2]));
+o.strokeStyle='#3ddc84';o.lineWidth=5;o.beginPath();P.forEach((p,i)=>i?o.lineTo(...p):o.moveTo(...p));o.closePath();o.stroke();
+if(fill<.5)say='Move closer.';else if(skew<.8)say='Hold the phone flatter above the page.';else{const moved=last?Math.max(...P.map((p,i)=>len(p,last[i]))):99;last=P;if(moved<small.width*.012){ready=true;say='Hold still…'}else say='Hold still.'}}
+good=ready?good+1:0;msg.textContent=say;if(good>=4)return grab()}timer=setTimeout(look,250)}look()}

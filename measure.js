@@ -1,0 +1,26 @@
+/* the 4 black squares of the card: centres are 86 x 46 mm apart */
+const CARD={w:86,h:46};
+/* move a tap to the centre of the black square under or near it */
+function snap(photo,p){const R=Math.round(Math.max(photo.width,photo.height)*.05),x0=Math.max(0,Math.round(p[0])-R),y0=Math.max(0,Math.round(p[1])-R),W=Math.min(photo.width,x0+2*R)-x0,H=Math.min(photo.height,y0+2*R)-y0,d=photo.getContext('2d').getImageData(x0,y0,W,H).data,L=new Float32Array(W*H);for(let i=0;i<W*H;i++)L[i]=.3*d[i*4]+.6*d[i*4+1]+.1*d[i*4+2];const s=Float32Array.from(L).sort(),lo=s[W*H*.02|0],hi=s[W*H*.9|0];if(hi-lo<60)return p;const thr=lo+(hi-lo)*.4,seen=new Uint8Array(W*H);let best=null,bd=R;
+for(let i=0;i<W*H;i++){if(seen[i]||L[i]>=thr)continue;const q=[i];seen[i]=1;let n=0,sx=0,sy=0,a=W,b=0,c=H,e=0,edge=false;while(q.length){const k=q.pop(),x=k%W,y=k/W|0;n++;sx+=x;sy+=y;a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);e=Math.max(e,y);if(!x||!y||x===W-1||y===H-1)edge=true;for(const o of[x?k-1:-1,x<W-1?k+1:-1,k-W,k+W])if(o>=0&&o<W*H&&!seen[o]&&L[o]<thr){seen[o]=1;q.push(o)}}
+const bw=b-a+1,bh=e-c+1;if(edge||n<20||bw/bh<.5||bw/bh>2||n/(bw*bh)<.6)continue;const cx=x0+sx/n,cy=y0+sy/n,dist=Math.hypot(cx-p[0],cy-p[1]);if(dist<bd){bd=dist;best=[cx+.5,cy+.5]}}return best||p}
+function cardImage(){const c=el('canvas');c.width=1000;c.height=600;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,1000,600);g.strokeStyle='#bbb';g.lineWidth=2;g.strokeRect(1,1,998,598);g.fillStyle='#000';[[30,30],[890,30],[890,490],[30,490]].forEach(([x,y])=>g.fillRect(x,y,80,80));g.textAlign='center';g.font='700 46px Satoshi,sans-serif';g.fillText('MEASURE CARD 100 × 60 mm',500,285);g.font='400 30px Satoshi,sans-serif';g.fillText('Print at 100% and check it with a ruler',500,345);return c.toDataURL()}
+TOOLS['Measure from photo']={hint:'Length or area using a printed card',sub:'Lay the printed card flat beside the patch, on the same surface, then take a photo. The result is an estimate.',run(m){
+let mode='length';const seg=el('div',{class:'seg',role:'group','aria-label':'What to measure'}),work=el('div');let redraw=()=>{};
+const pick=()=>seg.replaceChildren(...[['length','Length'],['area','Area']].map(([k,t])=>el('button',{'aria-pressed':String(k===mode),onclick:()=>{mode=k;pick();redraw(true)}},t)));pick();
+m.append(el('div',{class:'card'},step(1,'Print the card once'),el('div',{class:'acts'},el('button',{class:'btn',onclick:()=>printPage(el('img',{src:cardImage(),style:'width:100mm;margin:15mm'}))},'Print the card'),el('button',{class:'btn q',onclick:()=>{const a=el('a',{href:cardImage(),download:'SAI measure card.png'});document.body.append(a);a.click();a.remove()}},'Download the card'))),
+el('div',{class:'card'},step(2,'Choose and photograph'),seg,photoButtons(start)),work,
+el('p',{class:'note'},'Flat surfaces only. Not for curved pipe, depth or wall thickness. Bill and accept work from a tape or gauge, not from this.'));
+function start(photo){let card=[],pts=[];const hint=el('p',{class:'note',role:'status'}),result=el('p',{class:'big','aria-live':'polite'}),warn=el('p',{class:'note warn'});
+const S=stage(photo,{points:()=>[...card,...pts],add:p=>{if(card.length<4){const q=snap(photo,p);card.push(q)}else{if(mode==='length'&&pts.length===2)pts.length=0;pts.push(p)}setTimeout(update)},paint:(g,u)=>{dots(g,card,u,'#629DFD',card.length===4);dots(g,pts,u,'#C91837',mode==='area')}});
+const undo=el('button',{class:'btn',onclick:()=>{pts.length?pts.pop():card.pop();redraw()}},'Undo'),again=el('button',{class:'btn',onclick:()=>{card=[];pts=[];redraw()}},'Start points again');
+function order(){const cx=card.reduce((s,q)=>s+q[0],0)/4,cy=card.reduce((s,q)=>s+q[1],0)/4;return card.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx))}
+function update(){result.textContent='';warn.textContent='';const n=card.length;hint.textContent=n<4?`Tap the 4 black squares on the card (${n} of 4).`:mode==='length'?'Tap the two ends of what you are measuring.':'Tap round the edge of the patch, at least 3 points.';
+if(n<4)return;const C=order(),d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),top=(d(C[0],C[1])+d(C[2],C[3]))/2,side=(d(C[1],C[2])+d(C[3],C[0]))/2,long=top>=side,map=homography(C,[[0,0],[long?CARD.w:CARD.h,0],[long?CARD.w:CARD.h,long?CARD.h:CARD.w],[0,long?CARD.h:CARD.w]]);
+if(Math.max(top,side)<photo.width*.12)warn.textContent='The card is small in this photo. Move closer for a better result.';
+if(C.some(p=>snap(photo,p)===p))warn.textContent='A blue dot is not on a black square. Drag it onto the square, or the result will be wrong.';
+const q=pts.map(map);if(mode==='length'&&q.length===2)result.textContent=`About ${d(...q).toFixed(0)} mm`;if(mode==='area'&&q.length>2){let A=0;q.forEach((a,i)=>{const b=q[(i+1)%q.length];A+=a[0]*b[1]-b[0]*a[1]});result.textContent=`About ${(Math.abs(A)/200).toFixed(1)} cm²`}}
+redraw=reset=>{if(reset)pts=[];update();S.draw()};
+/* recalculate while a point is being dragged */
+S.canvas.addEventListener('pointerup',()=>setTimeout(()=>{card.forEach(p=>{const q=snap(photo,p);p[0]=q[0];p[1]=q[1]});update();S.draw()}));
+work.replaceChildren(el('div',{class:'card'},step(3,'Mark the points'),hint,result,warn,S.el,el('div',{class:'acts'},undo,again)));update();work.scrollIntoView({behavior:'smooth'})}}};
